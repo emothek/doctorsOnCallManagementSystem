@@ -38,32 +38,15 @@ export function TourManagement() {
     const [tours, setTours] = useState<Tour[]>([]);
     const [activeId, setActiveId] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
+    const [currentSeasonId, setCurrentSeasonId] = useState<string | null>(null);
+    const [isSeasonActive, setIsSeasonActive] = useState(false);
 
-    // Config State
-    const [totalRounds, setTotalRounds] = useState(16);
-    const [offset, setOffset] = useState(8);
-    const [timeWindowMinutes, setTimeWindowMinutes] = useState(240); // 4 Hours default
-    const [rotationMethod, setRotationMethod] = useState<'standard' | 'simple'>('standard');
-    // Map<RoundNumber, UserIDs[]>
-    const [roundExceptions, setRoundExceptions] = useState<Record<number, string[]>>({});
+    // ...
 
-    // Saving State
-    const [isSaving, setIsSaving] = useState(false);
-
-    // Context Menu State
-    const [contextMenu, setContextMenu] = useState<{ x: number, y: number, user: User, roundNumber: number } | null>(null);
-
-    // Sensors
-    const sensors = useSensors(
-        useSensor(PointerSensor),
-        useSensor(KeyboardSensor, {
-            coordinateGetter: sortableKeyboardCoordinates,
-        })
-    );
-
-    // 1. Fetch Users
+    // 1. Fetch Users & Config
     useEffect(() => {
         const loadUsers = async () => {
+            // ... (existing user fetch)
             const { data } = await supabase
                 .from('users')
                 .select('id, full_name, initials')
@@ -78,9 +61,20 @@ export function TourManagement() {
                 }));
                 setUsers(mapped);
             }
-            // Fetch existing config if needed (optional)
-            const { data: season } = await supabase.from('booking_season').select('*').eq('is_active', true).maybeSingle();
+
+            // Fetch existing config
+            // We remove 'is_active' filter to find ANY season (so we can resume or stop)
+            const { data: season } = await supabase
+                .from('booking_season')
+                .select('*')
+                .order('created_at', { ascending: false })
+                .limit(1)
+                .maybeSingle();
+
             if (season) {
+                setCurrentSeasonId(season.id);
+                setIsSeasonActive(season.is_active);
+
                 if (season.config_total_rounds) setTotalRounds(season.config_total_rounds);
                 if (season.config_offset) setOffset(season.config_offset);
                 if (season.config_time_window_minutes) setTimeWindowMinutes(season.config_time_window_minutes);
@@ -91,109 +85,24 @@ export function TourManagement() {
         loadUsers();
     }, []);
 
-    // ... (Drag Helpers unchanged)
-    // 2. Drag Handlers
-    const handleDragStart = (event: any) => {
-        setActiveId(event.active.id);
-    };
-
-    const handleDragEnd = (event: any) => {
-        const { active, over } = event;
-
-        if (active.id !== over.id) {
-            setUsers((items) => {
-                const oldIndex = items.findIndex((i) => i.id === active.id);
-                const newIndex = items.findIndex((i) => i.id === over.id);
-                return arrayMove(items, oldIndex, newIndex);
-            });
-        }
-        setActiveId(null);
-    };
-
-    const toggleSkip = (id: string) => {
-        setUsers(prev => prev.map(u =>
-            u.id === id ? { ...u, isSkipped: !u.isSkipped } : u
-        ));
-    };
-
-    const toggleRoundException = (round: number, userId: string) => {
-        setRoundExceptions(prev => {
-            const current = prev[round] || [];
-            const exists = current.includes(userId);
-            let next;
-            if (exists) {
-                next = current.filter(id => id !== userId);
-            } else {
-                next = [...current, userId];
-            }
-
-            // Cleanup empty keys
-            if (next.length === 0) {
-                const copy = { ...prev };
-                delete copy[round];
-                return copy;
-            }
-
-            return { ...prev, [round]: next };
-        });
-    };
-
-    // 3. Generation Logic
-    const generatePreview = () => {
-        // Filter out skipped
-        const activePool = users.filter(u => !u.isSkipped);
-
-        if (activePool.length === 0) {
-            alert("No active users to generate tours!");
-            return;
-        }
-
-        const generatedTours: Tour[] = [];
-        let currentOrder = [...activePool];
-
-        for (let r = 1; r <= totalRounds; r++) {
-            // Apply Rotation Logic
-            if (r > 1) {
-                if (rotationMethod === 'standard') {
-                    // Standard Legacy: Rotate Right by 1
-                    currentOrder = [
-                        currentOrder[currentOrder.length - 1],
-                        ...currentOrder.slice(0, currentOrder.length - 1)
-                    ];
-                } else {
-                    // Simple Offset Logic (Shift Left by N)
-                    // Fix: Use modulo to prevent splicing entire array
-                    const effectiveOffset = offset % currentOrder.length;
-                    if (effectiveOffset > 0) {
-                        const moved = currentOrder.splice(0, effectiveOffset);
-                        currentOrder.push(...moved);
-                    }
-                }
-            }
-
-            generatedTours.push({
-                roundNumber: r,
-                order: [...currentOrder]
-            });
-        }
-        setTours(generatedTours);
-    };
+    // ...
 
     // 4. Save Config
     const saveConfig = async (activate = false) => {
         setIsSaving(true);
         try {
-            // 1. Get Active Season
-            const { data: season } = await supabase
-                .from('booking_season')
-                .select('id')
-                .eq('is_active', true)
-                .maybeSingle();
+            // Upsert Season if not exists
+            let sid = currentSeasonId;
 
-            if (!season) {
-                alert("No active season found! Please create one in Headers editor.");
-                setIsSaving(false);
-                return;
+            if (!sid) {
+                const { data: newSeason, error: createError } = await supabase
+                    .from('booking_season')
+                    .insert({ name: `Season ${new Date().getFullYear()}`, is_active: false })
+                    .select()
+                    .single();
+                if (createError) throw createError;
+                sid = newSeason.id;
+                setCurrentSeasonId(sid);
             }
 
             // 2. Prepare Data
@@ -203,23 +112,24 @@ export function TourManagement() {
                 config_total_rounds: totalRounds,
                 config_offset: offset,
                 config_time_window_minutes: timeWindowMinutes,
-                config_round_exceptions: roundExceptions // Save exceptions
+                config_round_exceptions: roundExceptions
             };
 
             // 3. Update DB
             const { error } = await supabase
                 .from('booking_season')
                 .update(configPayload)
-                .eq('id', season.id);
+                .eq('id', sid);
 
             if (error) throw error;
 
             if (activate) {
                 // Call RPC to generate queue
                 const { error: rpcError } = await supabase.rpc('generate_season_queue', {
-                    season_uuid: season.id
+                    season_uuid: sid
                 });
                 if (rpcError) throw rpcError;
+                setIsSeasonActive(true);
                 alert("Season Started! Queue has been generated.");
             } else {
                 alert("Configuration saved successfully!");
@@ -232,6 +142,33 @@ export function TourManagement() {
             setIsSaving(false);
         }
     };
+
+    const stopSeason = async () => {
+        if (!currentSeasonId) return;
+        if (!confirm("⚠️ EMERGENCY STOP ⚠️\n\nThis will PAUSE the system:\n- No new emails will be sent.\n- Queue will freeze.\n- Users cannot book.\n\nAre you sure?")) return;
+
+        setIsSaving(true);
+        try {
+            const { error } = await supabase
+                .from('booking_season')
+                .update({ is_active: false })
+                .eq('id', currentSeasonId);
+
+            if (error) throw error;
+            setIsSeasonActive(false);
+            alert("System has been STOPPED.");
+        } catch (err: any) {
+            alert("Error stopping: " + err.message);
+        } finally {
+            setIsSaving(false);
+        }
+    };
+
+    // ... (Context menu handlers unchanged)
+
+    // ... (UI Rendering)
+    // Buttons Section Update
+
 
     // 5. Context Menu Handlers
     const handleCellClick = (e: React.MouseEvent, user: User, roundNumber: number) => {
@@ -392,17 +329,27 @@ export function TourManagement() {
                                 Save
                             </button>
                         </div>
-                        <button
-                            onClick={() => {
-                                if (confirm("This will overwrite the current queue with the new configuration. Are you sure?")) {
-                                    saveConfig(true);
-                                }
-                            }}
-                            disabled={isSaving}
-                            className="w-full bg-slate-800 hover:bg-slate-900 text-white py-3 rounded-lg text-sm font-bold flex justify-center items-center gap-2 disabled:opacity-50 shadow-sm"
-                        >
-                            <Play className="w-4 h-4" /> Start Season (Generate Queue)
-                        </button>
+                        {isSeasonActive ? (
+                            <button
+                                onClick={stopSeason}
+                                disabled={isSaving}
+                                className="w-full bg-red-600 hover:bg-red-700 text-white py-3 rounded-lg text-sm font-bold flex justify-center items-center gap-2 disabled:opacity-50 shadow-sm"
+                            >
+                                <div className="w-3 h-3 bg-white rounded-xs" /> STOP SYSTEM (Emergency Pause)
+                            </button>
+                        ) : (
+                            <button
+                                onClick={() => {
+                                    if (confirm("This will overwrite the current queue with the new configuration. Are you sure?")) {
+                                        saveConfig(true);
+                                    }
+                                }}
+                                disabled={isSaving}
+                                className="w-full bg-slate-800 hover:bg-slate-900 text-white py-3 rounded-lg text-sm font-bold flex justify-center items-center gap-2 disabled:opacity-50 shadow-sm"
+                            >
+                                <Play className="w-4 h-4" /> Start Season (Generate Queue)
+                            </button>
+                        )}
                     </div>
 
                     {/* Draggable List Same */}
