@@ -33,7 +33,7 @@ export function UserProfile() {
     // Helper: Check Uniqueness
     const checkInitialsUnique = async (initials: string): Promise<boolean> => {
         if (!initials) return true;
-        const { data, error } = await supabase
+        const { data } = await supabase
             .from('users')
             .select('id')
             .eq('initials', initials)

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { cn } from '../lib/utils';
 import { Play, Pause, RotateCcw, CalendarPlus, Users, Settings } from 'lucide-react';
 

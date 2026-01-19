@@ -1,7 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
-import { Save, Plus, Trash2, ArrowLeft, Loader2 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Save, Plus, Trash2, Loader2 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
 type ShiftConfig = {
@@ -17,7 +16,6 @@ type HeaderConfig = {
 };
 
 export function HeaderEditor() {
-    const navigate = useNavigate();
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [seasonId, setSeasonId] = useState<string | null>(null);

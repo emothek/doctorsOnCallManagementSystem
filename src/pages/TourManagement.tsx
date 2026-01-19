@@ -34,6 +34,7 @@ type Tour = {
 
 export function TourManagement() {
     // State
+    // State
     const [users, setUsers] = useState<User[]>([]);
     const [tours, setTours] = useState<Tour[]>([]);
     const [activeId, setActiveId] = useState<string | null>(null);
@@ -41,7 +42,91 @@ export function TourManagement() {
     const [currentSeasonId, setCurrentSeasonId] = useState<string | null>(null);
     const [isSeasonActive, setIsSeasonActive] = useState(false);
 
-    // ...
+    // Missing States
+    const [totalRounds, setTotalRounds] = useState(4);
+    const [offset, setOffset] = useState(0);
+    const [timeWindowMinutes, setTimeWindowMinutes] = useState(24 * 60); // 24 hours
+    const [roundExceptions, setRoundExceptions] = useState<Record<number, string[]>>({});
+    const [rotationMethod, setRotationMethod] = useState("standard");
+    const [isSaving, setIsSaving] = useState(false);
+    const [contextMenu, setContextMenu] = useState<{ x: number, y: number, user: User, roundNumber: number } | null>(null);
+
+    // Dnd Sensors
+    const sensors = useSensors(
+        useSensor(PointerSensor),
+        useSensor(KeyboardSensor, {
+            coordinateGetter: sortableKeyboardCoordinates,
+        })
+    );
+
+    // Handlers
+    function handleDragStart(event: any) {
+        setActiveId(event.active.id);
+    }
+
+    function handleDragEnd(event: any) {
+        const { active, over } = event;
+        if (active.id !== over.id) {
+            setUsers((items) => {
+                const oldIndex = items.findIndex((i) => i.id === active.id);
+                const newIndex = items.findIndex((i) => i.id === over.id);
+                return arrayMove(items, oldIndex, newIndex);
+            });
+        }
+        setActiveId(null);
+    }
+
+    const toggleSkip = (userId: string) => {
+        setUsers(users.map(u => u.id === userId ? { ...u, isSkipped: !u.isSkipped } : u));
+    };
+
+    const toggleRoundException = (roundNumber: number, userId: string) => {
+        setRoundExceptions(prev => {
+            const current = prev[roundNumber] || [];
+            if (current.includes(userId)) {
+                return { ...prev, [roundNumber]: current.filter(id => id !== userId) };
+            } else {
+                return { ...prev, [roundNumber]: [...current, userId] };
+            }
+        });
+    };
+
+    const generatePreview = () => {
+        // Simple simulation logic
+        const activeUsers = users.filter(u => !u.isSkipped);
+        if (activeUsers.length === 0) return;
+
+        const newTours: Tour[] = [];
+        let rotation = [...activeUsers];
+
+        // Apply Offset
+        for (let i = 0; i < offset; i++) {
+            rotation.push(rotation.shift()!);
+        }
+
+        for (let r = 1; r <= totalRounds; r++) {
+            // Apply Round Exceptions
+            const effectiveOrder = [...rotation]; // Copy
+            // (Note: In a real simulation we might remove skipped users from THIS round, 
+            // but usually valid rotation keeps the order and just skips the turn)
+
+            newTours.push({
+                roundNumber: r,
+                order: effectiveOrder // snapshot
+            });
+
+            // Rotate for next round
+            if (rotationMethod === 'standard') {
+                // Standard: Shift right (last becomes first? or first becomes last?)
+                // 'Standard' usually means +1 shift. Let's assume [0] goes to end.
+                rotation.push(rotation.shift()!);
+            } else {
+                // Simple logic
+                rotation.push(rotation.shift()!);
+            }
+        }
+        setTours(newTours);
+    };
 
     // 1. Fetch Users & Config
     useEffect(() => {

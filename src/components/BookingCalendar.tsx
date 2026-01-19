@@ -11,7 +11,7 @@ import {
     isSameMonth,
     isSameDay
 } from 'date-fns';
-import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '../lib/utils';
 
 type ShiftType = 'DAY' | 'NIGHT' | 'WEEKEND' | 'HOLIDAY';
@@ -144,7 +144,7 @@ export function BookingCalendar() {
 
                 {/* Days Grid */}
                 <div className="grid grid-cols-7 auto-rows-fr">
-                    {calendarDays.map((day, dayIdx) => (
+                    {calendarDays.map((day) => (
                         <div
                             key={day.toString()}
                             className={cn(
